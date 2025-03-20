@@ -3,6 +3,7 @@
 # See the NOTICE for more information.
 
 from gunicorn.http.body import LengthReader, Body
+from gunicorn.http.errors import InvalidRequestMethod
 from gunicorn.uwsgi.errors import (
     InvalidUWSGIHeader,
     UnsupportedModifier,
@@ -111,6 +112,9 @@ class UWSGIRequest:
 
         # Extract HTTP request info from vars
         self._extract_request_info()
+
+        if self.method == "CONNECT":
+            raise InvalidRequestMethod(self.method)
 
         return b""
 
