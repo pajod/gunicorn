@@ -115,11 +115,7 @@ class SyncWorker(base.Worker):
 
         # Warn if HTTP/2 is requested - sync worker doesn't support it
         if 'h2' in self.cfg.http_protocols:
-            self.log.warning(
-                "HTTP/2 is not supported by the sync worker. "
-                "Use gthread, gevent, or asgi workers for HTTP/2 support. "
-                "Falling back to HTTP/1.1 only."
-            )
+            raise NotImplementedError("HTTP/2 unsupported in this fork")
 
         # self.socket appears to lose its blocking status after
         # we fork in the arbiter. Reset it here.

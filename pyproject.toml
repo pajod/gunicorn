@@ -46,23 +46,14 @@ Changelog = "https://gunicorn.org/news/"
 [project.optional-dependencies]
 gevent = [
     "gevent>=24.10.1",
-    "packaging",
 ]
-tornado = ["tornado>=6.5.7"]
 gthread = []
 setproctitle = ["setproctitle"]
-http2 = ["h2>=4.4.1"]
-fast = ["gunicorn_h1c>=0.6.14"]
 testing = [
     "gevent>=24.10.1",
-    "h2>=4.4.1",
     "coverage",
-    "packaging",
     "pytest>=9.0.3",
-    "pytest-cov",
     "pytest-asyncio",
-    "uvloop>=0.19.0; platform_python_implementation != 'PyPy'",
-    "httpx[http2]>=0.23.0",
     "inotify>=0.2.10; sys_platform == 'linux'",
 ]
 
@@ -79,7 +70,7 @@ main = "gunicorn.app.pasterapp:serve"
 # # can override these: python -m pytest --override-ini="addopts="
 norecursedirs = ["examples", "lib", "local", "src", "tests/docker"]
 testpaths = ["tests/"]
-addopts = "--assert=plain --cov=gunicorn --cov-report=xml"
+addopts = "--assert=plain"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 

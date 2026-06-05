@@ -1,71 +1,56 @@
-# Gunicorn
+<table style="border: none"><tbody style="border: none"><tr style="border: none">
+<td style="border: none">
 
-<p align="center">
-  <strong>Gunicorn is maintained by volunteers. If it powers your production, please consider supporting us:</strong><br>
-  <a href="https://github.com/sponsors/benoitc"><img src="https://img.shields.io/badge/GitHub_Sponsors-❤-ea4aaa?style=for-the-badge&logo=github" alt="GitHub Sponsors"></a>
-  <a href="https://checkout.revolut.com/pay/74cf6fe1-358e-4880-b800-3f0936ce94be"><img src="https://img.shields.io/badge/Revolut-Donate-191c20?style=for-the-badge" alt="Revolut"></a>
-</p>
+This is an unmaintained fork for **testing & integration**.
 
-[![PyPI version](https://img.shields.io/pypi/v/gunicorn.svg?style=flat)](https://pypi.python.org/pypi/gunicorn)
-[![Supported Python versions](https://img.shields.io/pypi/pyversions/gunicorn.svg)](https://pypi.python.org/pypi/gunicorn)
-[![Build Status](https://github.com/benoitc/gunicorn/actions/workflows/tox.yml/badge.svg)](https://github.com/benoitc/gunicorn/actions/workflows/tox.yml)
+* See gunicorn [Upstream Repository](https://github.com/benoitc/gunicorn), [PyPI]( https://pypi.python.org/pypi/gunicorn) and [Docs](https://docs.gunicorn.org)
 
-Gunicorn 'Green Unicorn' is a Python WSGI HTTP Server for UNIX. It's a pre-fork
-worker model ported from Ruby's [Unicorn](https://bogomips.org/unicorn/) project. The Gunicorn server is broadly
-compatible with various web frameworks, simply implemented, light on server
-resource usage, and fairly speedy.
+### License
 
-**New in v25**: Per-app worker allocation for dirty arbiters, HTTP/2 support (beta)!
+Gunicorn is released under the MIT License. See the [LICENSE](LICENSE) file for more
+details.
 
-## Quick Start
+### CI
 
-```bash
-pip install gunicorn
-gunicorn myapp:app --workers 4
-```
+[![CI:packaging](https://github.com/pajod/gunicorn/actions/workflows/packaging.yml/badge.svg)](https://github.com/pajod/gunicorn/actions/workflows/packaging.yml)
+[![CI:CodeQL](https://github.com/pajod/gunicorn/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/pajod/gunicorn/actions/workflows/github-code-scanning/codeql)
+[![CI:lint](https://github.com/pajod/gunicorn/actions/workflows/lint.yml/badge.svg)](https://github.com/pajod/gunicorn/actions/workflows/lint.yml)
+[![CI:tox](https://github.com/pajod/gunicorn/actions/workflows/tox.yml/badge.svg)](https://github.com/pajod/gunicorn/actions/workflows/tox.yml)
 
-For ASGI applications (FastAPI, Starlette):
+</td>
+<td style="border: none">
 
-```bash
-gunicorn myapp:app --worker-class asgi
-```
+### Notable changes tested in this repository
 
-## Features
+ * no ASGI support
+ * no HTTP2 support
+ * no dirty worker
+ * no ctl interface
+ * no Tornado worker (its was never finished)
+ * no daemonize hack
+ * no `--casefold-http-method` / `--strip-header-spaces` / `--permit-obsolete-folding`
+ * reduced test & docs dependencies
+ * dropped Python < 3.10 compatibility
 
-- WSGI support for Django, Flask, Pyramid, and any WSGI framework
-- **ASGI support** for FastAPI, Starlette, Quart
-- **HTTP/2 support** (beta) with multiplexed streams
-- **Dirty Arbiters** (beta) for heavy workloads (ML models, long-running tasks)
-- uWSGI binary protocol for nginx integration
-- Multiple worker types: sync, gthread, gevent, asgi
-- Graceful worker process management
-- Compatible with Python 3.10+
+ * [PR #3214: document server hooks](https://github.com/benoitc/gunicorn/pull/3214)
+ * [PR #3127: refactor socket wrappers](https://github.com/benoitc/gunicorn/pull/3127)
+ * [PR #3124: multiple --reload-extra-file](https://github.com/benoitc/gunicorn/pull/3124)
+ * [PR #3134: CI test older dependencies](https://github.com/benoitc/gunicorn/pull/3134)
+ * [PR #3191: correct log severity](https://github.com/benoitc/gunicorn/pull/3191)
+ * [PR #3197: fix percent-formatting](https://github.com/benoitc/gunicorn/pull/3197)
+ * [PR #3201: add type stubs](https://github.com/benoitc/gunicorn/pull/3201)
+ * [PR #3210: remove fcntl](https://github.com/benoitc/gunicorn/pull/3210)
+ * [PR #3211: CI for 3.13](https://github.com/benoitc/gunicorn/pull/3211)
+ * unsubmitted: Updated django example for Django 4.2
+ * unsubmitted: New CI job to verify docs are up to date
 
-## Documentation
+</tbody>
+</tr></tbody></table>
 
-Full documentation at https://gunicorn.org
-
-- [Quickstart](https://gunicorn.org/quickstart/)
-- [Configuration](https://gunicorn.org/configure/)
-- [Deployment](https://gunicorn.org/deploy/)
-- [Settings Reference](https://gunicorn.org/reference/settings/)
-
-## Community
-
-- Report bugs on [GitHub Issues](https://github.com/benoitc/gunicorn/issues)
-- [Chat with us in your browser](https://web.libera.chat/?channels=%23gunicorn) (`#gunicorn` on Libera.Chat, no account needed)
-- See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines
-
-## Support
-
-Powering Python apps since 2010. Support continued development.
-
-[![Become a Sponsor](https://img.shields.io/badge/Become_a_Sponsor-❤-ff69b4)](https://gunicorn.org/sponsor/)
-
-### Sponsors
-
-<a href="https://enki-multimedia.eu"><img src="docs/content/assets/enki-multimedia.svg" alt="Enki Multimedia" height="50" /></a>
-
-## License
+### License
 
 Gunicorn is released under the MIT License. See the [LICENSE](https://github.com/benoitc/gunicorn/blob/master/LICENSE) file for details.
+
+### Status Images
+
+![gunicorn upstream Stats by Repobeats](https://repobeats.axiom.co/api/embed/c1f1846401d9b4913dd9019aead4b1883e954739.svg "Repobeats analytics image")

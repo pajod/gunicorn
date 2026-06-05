@@ -22,7 +22,7 @@ from gunicorn.http.errors import (
     LimitRequestHeaders, LimitRequestLine,
     UnsupportedTransferCoding, ExpectationFailed,
     ConfigurationProblem, ObsoleteFolding,
-    InvalidH2CPreface, InvalidResponseHeader, InvalidResponseHeaderName,
+    InvalidResponseHeader, InvalidResponseHeaderName,
 )
 from gunicorn.http.wsgi import Response, default_environ
 from gunicorn.reloader import reloader_engines
@@ -214,7 +214,7 @@ class Worker:
                 InvalidProxyLine, ForbiddenProxyRequest,
                 InvalidSchemeHeaders, UnsupportedTransferCoding,
                 ConfigurationProblem, ObsoleteFolding, ExpectationFailed,
-                InvalidH2CPreface, SSLError,
+                SSLError,
                 InvalidChunkSize, ChunkMissingTerminator, InvalidChunkExtension,
             ))
         if client_error:
@@ -262,8 +262,6 @@ class Worker:
                 mesg = "%s" % str(exc)
             elif isinstance(exc, (InvalidChunkSize, ChunkMissingTerminator,
                                   InvalidChunkExtension)):
-                mesg = "%s" % str(exc)
-            elif isinstance(exc, InvalidH2CPreface):
                 mesg = "%s" % str(exc)
             elif isinstance(exc, SSLError):
                 reason = "Forbidden"

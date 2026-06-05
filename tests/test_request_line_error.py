@@ -7,6 +7,7 @@ from gunicorn.http.errors import (InvalidRequestLine, InvalidResponseHeader,
                                   InvalidResponseHeaderName, LimitRequestHeaders,
                                   LimitRequestLine)
 from gunicorn.workers.base import Worker
+from gunicorn.config import Config
 
 
 @pytest.mark.parametrize(
@@ -42,10 +43,14 @@ def test_app_response_header_error_is_500(error):
     not the 400 a malformed request gets."""
     worker = Worker.__new__(Worker)
     worker.log = mock.Mock()
+    worker.cfg = Config()
     server, client = socket.socketpair()
+    req = mock.Mock()
+    req.uri = "/mockup"
+    req.version = (1, 1)
     try:
         client.settimeout(2)
-        worker.handle_error(None, server, ("127.0.0.1", 5000), error)
+        worker.handle_error(req, server, ("127.0.0.1", 5000), error)
         response = client.recv(4096)
     finally:
         server.close()

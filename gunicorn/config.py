@@ -92,19 +92,6 @@ class Config:
         Raises:
             gunicorn.errors.ConfigError: the configuration cannot be served
         """
-        if "h2" in self.http_protocols:
-            from gunicorn.http2 import is_http2_available
-
-            if not is_http2_available():
-                raise ConfigError(
-                    "http_protocols includes h2 but the h2 package is not "
-                    "installed. Install gunicorn[http2], or drop h2 from "
-                    "http_protocols.")
-            if not self.is_ssl and self.http2_cleartext == "off":
-                sys.stderr.write(
-                    "Warning: http_protocols includes h2 but there is no TLS "
-                    "and http2_cleartext is off, so HTTP/2 will never be "
-                    "negotiated.\n")
 
     def get_cmd_args_from_env(self):
         if 'GUNICORN_CMD_ARGS' in self.env_orig:
@@ -264,25 +251,6 @@ class Config:
     def reuse_port(self):
         return self.settings['reuse_port'].get()
 
-    @property
-    def paste_global_conf(self):
-        raw_global_conf = self.settings['raw_paste_global_conf'].get()
-        if raw_global_conf is None:
-            return None
-
-        global_conf = {}
-        for e in raw_global_conf:
-            s = util.bytes_to_str(e)
-            try:
-                k, v = re.split(r'(?<!\\)=', s, maxsplit=1)
-            except ValueError:
-                raise RuntimeError("environment setting %r invalid" % s)
-            k = k.replace('\\=', '=')
-            v = v.replace('\\=', '=')
-            global_conf[k] = v
-
-        return global_conf
-
 
 class SettingMeta(type):
     def __new__(cls, name, bases, attrs):
@@ -382,18 +350,64 @@ class Setting:
 Setting = SettingMeta('Setting', (Setting,), {})
 
 
-def validate_http2_cleartext(val):
+def validate_no_control_path(val):
     if val is None:
-        return "off"
+        return
+    raise NotImplementedError("Control socket support has been removed from this unmaintained fork.")
+
+
+def validate_obsolete_none(val):
+    if val is None:
+        return
+    raise NotImplementedError("Obsolete flags have been removed from this unmaintained fork.")
+
+
+def validate_obsolete_false(val):
+    if val is None:
+        return
+
     if isinstance(val, bool):
-        # keeps `http2_cleartext = True` in a config file meaning something
-        return "prior-knowledge" if val else "off"
+        return val
     if not isinstance(val, str):
         raise TypeError("Invalid type for casting: %s" % val)
-    val = val.lower().strip()
-    if val in ("off", "prior-knowledge", "upgrade", "both"):
+    if val.lower().strip() == "true":
+        raise NotImplementedError("Obsolete flags have been removed from this unmaintained fork.")
+    if val.lower().strip() == "false":
+        return False
+    else:
+        raise ValueError("Invalid boolean: %s" % val)
+
+
+def validate_no_control(val):
+    if val is None:
+        return
+
+    if isinstance(val, bool):
         return val
-    raise ValueError("Invalid http2_cleartext: %s" % val)
+    if not isinstance(val, str):
+        raise TypeError("Invalid type for casting: %s" % val)
+    if val.lower().strip() == "true":
+        raise NotImplementedError("Contol socket feature has been removed from this unmaintained fork.")
+    if val.lower().strip() == "false":
+        return False
+    else:
+        raise ValueError("Invalid boolean: %s" % val)
+
+
+def validate_no_daemon(val):
+    if val is None:
+        return
+
+    if isinstance(val, bool):
+        return val
+    if not isinstance(val, str):
+        raise TypeError("Invalid type for casting: %s" % val)
+    if val.lower().strip() == "true":
+        raise NotImplementedError("Daemonize hack has been removed from this unmaintained fork.")
+    if val.lower().strip() == "false":
+        return False
+    else:
+        raise ValueError("Invalid boolean: %s" % val)
 
 
 def validate_bool(val):
@@ -426,34 +440,6 @@ def validate_pos_int(val):
         val = int(val)
     if val < 0:
         raise ValueError("Value must be positive: %s" % val)
-    return val
-
-
-def validate_http2_window_size(val):
-    """Flow control windows are at most 2^31-1 (RFC 9113 section 6.9.1)."""
-    val = validate_pos_int(val)
-    if val > 2 ** 31 - 1:
-        raise ValueError("HTTP/2 window size must be at most 2147483647: %s" % val)
-    return val
-
-
-def validate_http2_stream_limit(val):
-    val = validate_pos_int(val)
-    if val < 1:
-        raise ValueError("HTTP/2 max concurrent streams must be at least 1: %s" % val)
-    return val
-
-
-def validate_http2_frame_size(val):
-    """Validate HTTP/2 max frame size per RFC 7540."""
-    if not isinstance(val, int):
-        val = int(val, 0)
-    else:
-        val = int(val)
-    if val < 16384 or val > 16777215:
-        raise ValueError(
-            f"http2_max_frame_size must be between 16384 and 16777215, got {val}"
-        )
     return val
 
 
@@ -652,6 +638,14 @@ def validate_reload_engine(val):
     return val
 
 
+def validate_zero_dirty_workers(val):
+    if val is None:
+        return
+    if validate_pos_int(val) != 0:
+        raise NotImplementedError("Control socket support has been removed from this unmaintained fork.")
+    return 0
+
+
 def get_default_config_file():
     config_path = os.path.join(os.path.abspath(os.getcwd()),
                                'gunicorn.conf.py')
@@ -793,10 +787,7 @@ class WorkerClass(Setting):
         * ``sync``
         * ``gevent``   - Requires gevent >= 24.10.1 (or install it via
           ``pip install gunicorn[gevent]``)
-        * ``tornado``  - Requires tornado >= 6.5.0 (or install it via
-          ``pip install gunicorn[tornado]``)
-        * ``gthread``  - Python 2 requires the futures package to be installed
-          (or install it via ``pip install gunicorn[gthread]``)
+        * ``gthread``
 
         Optionally, you can provide your own worker by giving Gunicorn a
         Python path to a subclass of ``gunicorn.workers.base.Worker``.
@@ -1041,9 +1032,7 @@ class Reload(Setting):
         This setting is intended for development. It will cause workers to be
         restarted whenever application code changes.
 
-        The reloader is incompatible with application preloading. When using a
-        paste configuration be sure that the server block does not import any
-        application code or the reload will not work as designed.
+        The reloader is incompatible with application preloading.
 
         The default behavior is to attempt inotify with a fallback to file
         system polling. Generally, inotify should be preferred if available
@@ -1224,14 +1213,16 @@ class Daemon(Setting):
     name = "daemon"
     section = "Server Mechanics"
     cli = ["-D", "--daemon"]
-    validator = validate_bool
+    validator = validate_no_daemon
     action = "store_true"
     default = False
     desc = """\
-        Daemonize the Gunicorn process.
+        Feature removed from this unmaintained fork.
 
-        Detaches the server from the controlling terminal and enters the
-        background.
+        Launching with inappropriate environment and applying various daemonize hacks in an attempt
+         clean up known-bad environment is way harder
+         than launching with the correct environment.
+        Let your system management software (initd, systemd, ..) do it for you!
         """
 
 
@@ -1890,15 +1881,10 @@ class Paste(Setting):
     section = "Server Mechanics"
     cli = ["--paste", "--paster"]
     meta = "STRING"
-    validator = validate_string
+    validator = validate_obsolete_none
     default = None
     desc = """\
-        Load a PasteDeploy config file. The argument may contain a ``#``
-        symbol followed by the name of an app section from the config file,
-        e.g. ``production.ini#admin``.
-
-        At this time, using alternate server blocks is not supported. Use the
-        command line arguments to control server configuration instead.
+        Feature removed from this unmaintained fork.
         """
 
 
@@ -2487,11 +2473,10 @@ class Ciphers(Setting):
 # HTTP/2 Protocol Settings
 
 # Valid protocol identifiers
-VALID_HTTP_PROTOCOLS = frozenset(["h1", "h2"])
+VALID_HTTP_PROTOCOLS = frozenset(["h1", ])
 # Map protocol identifiers to ALPN protocol names
 ALPN_PROTOCOL_MAP = {
     "h1": "http/1.1",
-    "h2": "h2",
 }
 
 
@@ -2543,185 +2528,16 @@ class HTTPProtocols(Setting):
         Valid protocols:
 
         * ``h1`` - HTTP/1.1 (default)
-        * ``h2`` - HTTP/2 (TLS with ALPN, or cleartext via ``http2_cleartext``)
 
         Examples::
 
             # HTTP/1.1 only (default, backward compatible)
             --http-protocols=h1
 
-            # Prefer HTTP/2, fallback to HTTP/1.1
-            --http-protocols=h2,h1
-
-            # Offer HTTP/2 only. A client that does not select it over ALPN
-            # is still served HTTP/1.1; there is no rejection.
-            --http-protocols=h2
-
-        HTTP/2 requires:
-
-        * TLS (--certfile and --keyfile)
-        * The h2 library: ``pip install gunicorn[http2]``
-        * ALPN-capable TLS client
-
         .. note::
-           HTTP/2 cleartext (h2c) is disabled by default. Deployments behind
-           a TLS-terminating proxy can enable prior-knowledge h2c with
-           :ref:`http2-prior-knowledge`.
+           HTTP/2 is unsupported in this fork.
 
         .. versionadded:: 25.0.0
-        """
-
-
-class HTTP2Cleartext(Setting):
-    name = "http2_cleartext"
-    section = "HTTP/2"
-    cli = ["--http2-cleartext"]
-    meta = "STRING"
-    validator = validate_http2_cleartext
-    default = "off"
-    desc = """\
-        Accept HTTP/2 over cleartext TCP (h2c), and by which mechanism.
-
-        Valid values are:
-
-        * ``off`` (default) - no cleartext HTTP/2
-        * ``prior-knowledge`` - serve connections that open with the HTTP/2
-          connection preface (``PRI * HTTP/2.0``), RFC 9113 section 3.4
-        * ``upgrade`` - honour an HTTP/1.1 ``Upgrade: h2c`` request
-        * ``both`` - accept either
-
-        The mechanisms are listed separately on purpose: enabling one does not
-        enable the other.
-
-        With ``prior-knowledge`` alone, a trusted peer that does not send the
-        preface is refused with 400, since it is expected to speak HTTP/2.
-        With ``upgrade`` or ``both`` an HTTP/1 request is how an upgrade
-        begins, so it is served normally.
-
-        Only peers in :ref:`forwarded-allow-ips` are considered. Everyone else
-        is served HTTP/1.x exactly as if this were ``off``. Anything else from
-        a trusted peer on a prior-knowledge port (an HTTP/1.x request, a
-        malformed or stalled preface) is rejected with a 400: such a peer is
-        expected to speak HTTP/2, and a silent downgrade would only hide a
-        misconfiguration.
-
-        This is meant for deployments where TLS is terminated by a trusted
-        proxy that speaks HTTP/2 upstream (Cloud Run, fly.io, a service-mesh
-        sidecar). Do not expose a cleartext HTTP/2 port to the internet.
-
-        Requires ``h2`` in :ref:`http-protocols` and the h2 library
-        (``pip install gunicorn[http2]``). Ignored when TLS is configured;
-        there HTTP/2 is negotiated by ALPN.
-
-        .. versionadded:: 26.2.0
-        """
-
-
-class HTTP2MaxConcurrentStreams(Setting):
-    name = "http2_max_concurrent_streams"
-    section = "HTTP/2"
-    cli = ["--http2-max-concurrent-streams"]
-    meta = "INT"
-    validator = validate_http2_stream_limit
-    type = int
-    default = 100
-    desc = """\
-        Maximum number of concurrent HTTP/2 streams per connection.
-
-        This limits how many requests can be processed simultaneously on a
-        single HTTP/2 connection. Higher values allow more parallelism but
-        use more memory.
-
-        Default is 100, which matches common server configurations.
-        The HTTP/2 specification allows up to 2^31-1.
-
-        .. versionadded:: 25.0.0
-        """
-
-
-class HTTP2InitialWindowSize(Setting):
-    name = "http2_initial_window_size"
-    section = "HTTP/2"
-    cli = ["--http2-initial-window-size"]
-    meta = "INT"
-    validator = validate_http2_window_size
-    type = int
-    default = 65535
-    desc = """\
-        Initial HTTP/2 flow control window size in bytes.
-
-        This controls how much data can be in-flight before the receiver
-        sends WINDOW_UPDATE frames. Larger values can improve throughput
-        for large transfers but use more memory.
-
-        Default is 65535 (64KB - 1), the HTTP/2 specification default.
-        Maximum is 2^31-1 (2147483647).
-
-        .. versionadded:: 25.0.0
-        """
-
-
-class HTTP2MaxFrameSize(Setting):
-    name = "http2_max_frame_size"
-    section = "HTTP/2"
-    cli = ["--http2-max-frame-size"]
-    meta = "INT"
-    validator = validate_http2_frame_size
-    type = int
-    default = 16384
-    desc = """\
-        Maximum HTTP/2 frame payload size in bytes.
-
-        This is the largest frame payload the server will accept.
-        Larger frames reduce framing overhead but may increase latency
-        for small messages.
-
-        Default is 16384 (16KB), the HTTP/2 specification minimum.
-        Range is 16384 to 16777215 (16MB - 1).
-
-        .. versionadded:: 25.0.0
-        """
-
-
-class HTTP2MaxHeaderListSize(Setting):
-    name = "http2_max_header_list_size"
-    section = "HTTP/2"
-    cli = ["--http2-max-header-list-size"]
-    meta = "INT"
-    validator = validate_pos_int
-    type = int
-    default = 65536
-    desc = """\
-        Maximum size of HTTP/2 header list in bytes (HPACK protection).
-
-        This limits the total size of headers after HPACK decompression.
-        Protects against compression bombs and excessive memory use.
-
-        Default is 65536 (64KB). Set to 0 for unlimited (not recommended).
-
-        .. versionadded:: 25.0.0
-        """
-
-
-class PasteGlobalConf(Setting):
-    name = "raw_paste_global_conf"
-    action = "append"
-    section = "Server Mechanics"
-    cli = ["--paste-global"]
-    meta = "CONF"
-    validator = validate_list_string
-    default = []
-
-    desc = """\
-        Set a PasteDeploy global config variable in ``key=value`` form.
-
-        The option can be specified multiple times.
-
-        The variables are passed to the PasteDeploy entrypoint. Example::
-
-            $ gunicorn -b 127.0.0.1:8000 --paste development.ini --paste-global FOO=1 --paste-global BAR=2
-
-        .. versionadded:: 19.7
         """
 
 
@@ -2729,7 +2545,7 @@ class PermitObsoleteFolding(Setting):
     name = "permit_obsolete_folding"
     section = "Server Mechanics"
     cli = ["--permit-obsolete-folding"]
-    validator = validate_bool
+    validator = validate_obsolete_false
     action = "store_true"
     default = False
     desc = """\
@@ -2750,7 +2566,7 @@ class StripHeaderSpaces(Setting):
     name = "strip_header_spaces"
     section = "Server Mechanics"
     cli = ["--strip-header-spaces"]
-    validator = validate_bool
+    validator = validate_obsolete_false
     action = "store_true"
     default = False
     desc = """\
@@ -2816,7 +2632,7 @@ class CasefoldHTTPMethod(Setting):
     name = "casefold_http_method"
     section = "Server Mechanics"
     cli = ["--casefold-http-method"]
-    validator = validate_bool
+    validator = validate_obsolete_false
     action = "store_true"
     default = False
     desc = """\
@@ -2901,28 +2717,6 @@ class HeaderMap(Setting):
         """
 
 
-def validate_asgi_loop(val):
-    if val is None:
-        return "auto"
-    if not isinstance(val, str):
-        raise TypeError("Invalid type for casting: %s" % val)
-    val = val.lower().strip()
-    if val not in ("auto", "asyncio", "uvloop"):
-        raise ValueError("Invalid ASGI loop: %s" % val)
-    return val
-
-
-def validate_asgi_lifespan(val):
-    if val is None:
-        return "auto"
-    if not isinstance(val, str):
-        raise TypeError("Invalid type for casting: %s" % val)
-    val = val.lower().strip()
-    if val not in ("auto", "on", "off"):
-        raise ValueError("Invalid ASGI lifespan: %s" % val)
-    return val
-
-
 def validate_http_parser(val):
     """Validate http_parser setting.
 
@@ -2933,109 +2727,10 @@ def validate_http_parser(val):
     if not isinstance(val, str):
         raise TypeError("http_parser must be a string")
     val = val.lower().strip()
-    valid_values = ("auto", "fast", "python")
+    valid_values = ("auto", "python")
     if val not in valid_values:
         raise ValueError("http_parser must be one of: %s" % ", ".join(valid_values))
     return val
-
-
-class ASGILoop(Setting):
-    name = "asgi_loop"
-    section = "Worker Processes"
-    cli = ["--asgi-loop"]
-    meta = "STRING"
-    validator = validate_asgi_loop
-    default = "auto"
-    desc = """\
-        Event loop implementation for ASGI workers.
-
-        - auto: Use uvloop if available, otherwise asyncio
-        - asyncio: Use Python's built-in asyncio event loop
-        - uvloop: Use uvloop (must be installed separately)
-
-        This setting only affects the ``asgi`` worker type.
-
-        uvloop typically provides better performance but requires
-        installing the uvloop package.
-
-        .. versionadded:: 24.0.0
-        """
-
-
-class ASGILifespan(Setting):
-    name = "asgi_lifespan"
-    section = "Worker Processes"
-    cli = ["--asgi-lifespan"]
-    meta = "STRING"
-    validator = validate_asgi_lifespan
-    default = "auto"
-    desc = """\
-        Control ASGI lifespan protocol handling.
-
-        - auto: Detect if app supports lifespan, enable if so
-        - on: Always run lifespan protocol (fail if unsupported)
-        - off: Never run lifespan protocol
-
-        In ``auto`` and ``on`` mode, an app that sends
-        ``lifespan.startup.failed`` stops gunicorn. With ``on``, any failure
-        to complete startup does.
-
-        The lifespan protocol allows ASGI applications to run code at
-        startup and shutdown. This is essential for frameworks like
-        FastAPI that need to initialize database connections, caches,
-        or other resources.
-
-        This setting only affects the ``asgi`` worker type.
-
-        .. versionadded:: 24.0.0
-        """
-
-
-class ASGIDisconnectGracePeriod(Setting):
-    name = "asgi_disconnect_grace_period"
-    section = "Worker Processes"
-    cli = ["--asgi-disconnect-grace-period"]
-    meta = "INT"
-    validator = validate_pos_int
-    type = int
-    default = 3
-    desc = """\
-        Grace period (seconds) for ASGI apps to handle client disconnects.
-
-        When a client disconnects, the ASGI app receives an http.disconnect
-        message and has this many seconds to clean up resources (like database
-        connections) before the request task is cancelled.
-
-        Set to 0 to cancel immediately (not recommended for apps with async
-        database connections). Apps with long-running database operations may
-        need to increase this value.
-
-        This setting only affects the ``asgi`` worker type.
-
-        .. versionadded:: 25.0.0
-        """
-
-
-class WebSocketMaxMessageSize(Setting):
-    name = "websocket_max_message_size"
-    section = "Worker Processes"
-    cli = ["--websocket-max-message-size"]
-    meta = "INT"
-    validator = validate_pos_int
-    type = int
-    default = 16 * 1024 * 1024
-    desc = """\
-        Largest WebSocket message, in bytes, the ``asgi`` worker accepts.
-
-        ASGI hands the application whole messages, so each message is held in
-        memory until its last frame arrives. A frame or a fragmented message
-        larger than this closes the connection with code 1009 (message too
-        big, RFC 6455 section 7.4.1).
-
-        Set to 0 for no limit.
-
-        .. versionadded:: 26.3.0
-        """
 
 
 class HttpParser(Setting):
@@ -3048,14 +2743,10 @@ class HttpParser(Setting):
     desc = """\
         HTTP parser implementation.
 
-        - auto: Use gunicorn_h1c if it is available, else use the pure Python parser (default)
-        - fast: Require gunicorn_h1c (fail if unavailable)
-        - python: Force pure Python parser
+        - auto: Same as python
+        - python: Force pure Python PythonProtocol parser
 
-        The gunicorn_h1c C extension provides significantly faster HTTP parsing
-        using picohttpparser with SIMD optimizations.
-
-        Install it with: pip install gunicorn[fast]
+        The gunicorn_h1c C extension is unusupported in this fork.
 
         .. versionadded:: 25.0.0
         """
@@ -3081,72 +2772,12 @@ class RootPath(Setting):
         .. versionadded:: 24.0.0
         """
 
-
-# =============================================================================
-# Dirty Arbiters - Separate process pool for long-running operations
-# =============================================================================
-
-class DirtyApps(Setting):
-    name = "dirty_apps"
-    section = "Dirty Arbiters"
-    cli = ["--dirty-app"]
-    action = "append"
-    meta = "STRING"
-    validator = validate_list_string
-    default = []
-    desc = """\
-        Dirty applications to load in the dirty worker pool.
-
-        A list of application paths in one of these formats:
-
-        - ``$(MODULE_NAME):$(CLASS_NAME)`` - all workers load this app
-        - ``$(MODULE_NAME):$(CLASS_NAME):$(N)`` - only N workers load this app
-
-        Each dirty app must be a class that inherits from ``DirtyApp`` base class
-        and implements the ``init()``, ``__call__()``, and ``close()`` methods.
-
-        Example::
-
-            dirty_apps = [
-                "myapp.ml:MLApp",           # All workers load this
-                "myapp.images:ImageApp",    # All workers load this
-                "myapp.heavy:HugeModel:2",  # Only 2 workers load this
-            ]
-
-        The per-app worker limit is useful for memory-intensive applications
-        like large ML models. Instead of all 8 workers loading a 10GB model
-        (80GB total), you can limit it to 2 workers (20GB total).
-
-        Alternatively, you can set the ``workers`` class attribute on your
-        DirtyApp subclass::
-
-            class HugeModelApp(DirtyApp):
-                workers = 2  # Only 2 workers load this app
-
-                def init(self):
-                    self.model = load_10gb_model()
-
-        Note: The config format (``module:Class:N``) takes precedence over
-        the class attribute if both are specified.
-
-        Dirty apps are loaded once when the dirty worker starts and persist
-        in memory for the lifetime of the worker. This is ideal for loading
-        ML models, database connection pools, or other stateful resources
-        that are expensive to initialize.
-
-        .. versionadded:: 25.0.0
-
-        .. versionchanged:: 25.1.0
-           Added per-app worker allocation via ``:N`` format suffix.
-        """
-
-
 class DirtyWorkers(Setting):
     name = "dirty_workers"
     section = "Dirty Arbiters"
     cli = ["--dirty-workers"]
     meta = "INT"
-    validator = validate_pos_int
+    validator = validate_zero_dirty_workers
     type = int
     default = 0
     desc = """\
@@ -3164,202 +2795,18 @@ class DirtyWorkers(Setting):
         """
 
 
-class DirtyTimeout(Setting):
-    name = "dirty_timeout"
-    section = "Dirty Arbiters"
-    cli = ["--dirty-timeout"]
-    meta = "INT"
-    validator = validate_pos_int
-    type = int
-    default = 300
-    desc = """\
-        Timeout for dirty task execution in seconds.
-
-        Workers silent for more than this many seconds are considered stuck
-        and will be killed. Set to a high value for operations like model
-        loading that may take a long time.
-
-        Value is a positive number. Setting it to 0 disables timeout checking.
-
-        .. versionadded:: 25.0.0
-        """
-
-
-class DirtyThreads(Setting):
-    name = "dirty_threads"
-    section = "Dirty Arbiters"
-    cli = ["--dirty-threads"]
-    meta = "INT"
-    validator = validate_pos_int
-    type = int
-    default = 1
-    desc = """\
-        The number of threads per dirty worker.
-
-        Each dirty worker can use threads to handle concurrent operations
-        within the same process, useful for async-safe applications.
-
-        .. versionadded:: 25.0.0
-        """
-
-
-class DirtyGracefulTimeout(Setting):
-    name = "dirty_graceful_timeout"
-    section = "Dirty Arbiters"
-    cli = ["--dirty-graceful-timeout"]
-    meta = "INT"
-    validator = validate_pos_int
-    type = int
-    default = 30
-    desc = """\
-        Timeout for graceful dirty worker shutdown in seconds.
-
-        After receiving a shutdown signal, dirty workers have this much time
-        to finish their current tasks. Workers still alive after the timeout
-        are force killed.
-
-        .. versionadded:: 25.0.0
-        """
-
-
-# =============================================================================
-# Dirty Arbiter Hooks
-# =============================================================================
-
-class OnDirtyStarting(Setting):
-    name = "on_dirty_starting"
-    section = "Dirty Arbiter Hooks"
-    validator = validate_callable(1)
-    type = callable
-
-    def on_dirty_starting(arbiter):
-        pass
-    default = staticmethod(on_dirty_starting)
-    desc = """\
-        Called just before the dirty arbiter process is initialized.
-
-        The callable needs to accept a single instance variable for the
-        DirtyArbiter.
-
-        .. versionadded:: 25.0.0
-        """
-
-
-class DirtyPostFork(Setting):
-    name = "dirty_post_fork"
-    section = "Dirty Arbiter Hooks"
-    validator = validate_callable(2)
-    type = callable
-
-    def dirty_post_fork(arbiter, worker):
-        pass
-    default = staticmethod(dirty_post_fork)
-    desc = """\
-        Called just after a dirty worker has been forked.
-
-        The callable needs to accept two instance variables for the
-        DirtyArbiter and new DirtyWorker.
-
-        .. versionadded:: 25.0.0
-        """
-
-
-class DirtyWorkerInit(Setting):
-    name = "dirty_worker_init"
-    section = "Dirty Arbiter Hooks"
-    validator = validate_callable(1)
-    type = callable
-
-    def dirty_worker_init(worker):
-        pass
-    default = staticmethod(dirty_worker_init)
-    desc = """\
-        Called just after a dirty worker has initialized all applications.
-
-        The callable needs to accept one instance variable for the
-        DirtyWorker.
-
-        .. versionadded:: 25.0.0
-        """
-
-
-class DirtyWorkerExit(Setting):
-    name = "dirty_worker_exit"
-    section = "Dirty Arbiter Hooks"
-    validator = validate_callable(2)
-    type = callable
-
-    def dirty_worker_exit(arbiter, worker):
-        pass
-    default = staticmethod(dirty_worker_exit)
-    desc = """\
-        Called when a dirty worker has exited.
-
-        The callable needs to accept two instance variables for the
-        DirtyArbiter and the exiting DirtyWorker.
-
-        .. versionadded:: 25.0.0
-        """
-
-
-# Control Socket Settings
-
-
-def _get_default_control_socket():
-    """Get default control socket path based on available directories.
-
-    Prefers XDG_RUNTIME_DIR if available (standard on Linux, sometimes BSD),
-    falls back to $HOME/.gunicorn/ directory.
-    """
-    # Prefer XDG_RUNTIME_DIR if available
-    xdg_runtime = os.environ.get('XDG_RUNTIME_DIR')
-    if xdg_runtime and os.path.isdir(xdg_runtime):
-        return os.path.join(xdg_runtime, 'gunicorn.ctl')
-
-    # Fall back to $HOME/.gunicorn/
-    home = os.path.expanduser('~')
-    gunicorn_dir = os.path.join(home, '.gunicorn')
-    return os.path.join(gunicorn_dir, 'gunicorn.ctl')
-
-
 class ControlSocket(Setting):
     name = "control_socket"
     section = "Control"
     cli = ["--control-socket"]
     meta = "PATH"
-    validator = validate_string
-    default = _get_default_control_socket()
-    default_doc = "$XDG_RUNTIME_DIR/gunicorn.ctl or $HOME/.gunicorn/gunicorn.ctl"
+    validator = validate_no_control_path
+    default = None
+    default_doc = "(unset)"
     desc = """\
-        Unix socket path for control interface.
-
-        The control socket allows runtime management of Gunicorn via the
-        ``gunicornc`` command-line tool. Commands include viewing worker
-        status, adjusting worker count, and graceful reload/shutdown.
-
-        Default: ``$XDG_RUNTIME_DIR/gunicorn.ctl`` if XDG_RUNTIME_DIR is set,
-        otherwise ``$HOME/.gunicorn/gunicorn.ctl``. The parent directory is
-        created automatically if needed.
+        Feature removed from this unmaintained fork.
 
         Use ``--no-control-socket`` to disable.
-
-        .. versionadded:: 25.1.0
-        """
-
-
-class ControlSocketMode(Setting):
-    name = "control_socket_mode"
-    section = "Control"
-    cli = ["--control-socket-mode"]
-    meta = "INT"
-    validator = validate_pos_int
-    type = auto_int
-    default = 0o600
-    desc = """\
-        Permission mode for control socket.
-
-        Restricts who can connect to the control socket. Default ``0600``
-        allows only the socket owner. Set to ``0660`` to allow group access.
 
         .. versionadded:: 25.1.0
         """
@@ -3369,7 +2816,7 @@ class ControlSocketDisable(Setting):
     name = "control_socket_disable"
     section = "Control"
     cli = ["--no-control-socket"]
-    validator = validate_bool
+    validator = validate_no_control
     action = "store_true"
     default = False
     desc = """\

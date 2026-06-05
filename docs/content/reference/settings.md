@@ -56,32 +56,11 @@ A WSGI application path in pattern ``$(MODULE_NAME):$(VARIABLE_NAME)``.
 
 **Default:**
 
-$XDG_RUNTIME_DIR/gunicorn.ctl or $HOME/.gunicorn/gunicorn.ctl
+(unset)
 
-Unix socket path for control interface.
-
-The control socket allows runtime management of Gunicorn via the
-``gunicornc`` command-line tool. Commands include viewing worker
-status, adjusting worker count, and graceful reload/shutdown.
-
-Default: ``$XDG_RUNTIME_DIR/gunicorn.ctl`` if XDG_RUNTIME_DIR is set,
-otherwise ``$HOME/.gunicorn/gunicorn.ctl``. The parent directory is
-created automatically if needed.
+Feature removed from this unmaintained fork.
 
 Use ``--no-control-socket`` to disable.
-
-!!! info "Added in 25.1.0"
-
-### `control_socket_mode`
-
-**Command line:** `--control-socket-mode INT`
-
-**Default:** `384`
-
-Permission mode for control socket.
-
-Restricts who can connect to the control socket. Default ``0600``
-allows only the socket owner. Set to ``0660`` to allow group access.
 
 !!! info "Added in 25.1.0"
 
@@ -111,9 +90,7 @@ Restart workers when code changes.
 This setting is intended for development. It will cause workers to be
 restarted whenever application code changes.
 
-The reloader is incompatible with application preloading. When using a
-paste configuration be sure that the server block does not import any
-application code or the reload will not work as designed.
+The reloader is incompatible with application preloading.
 
 The default behavior is to attempt inotify with a fallback to file
 system polling. Generally, inotify should be preferred if available
@@ -201,123 +178,7 @@ configuration is correct, and 1 if the configuration is incorrect.
 
 Print the configuration settings as fully resolved. Implies [check-config](#check_config).
 
-## Dirty Arbiter Hooks
-
-### `on_dirty_starting`
-
-**Default:**
-
-```python
-def on_dirty_starting(arbiter):
-    pass
-```
-
-Called just before the dirty arbiter process is initialized.
-
-The callable needs to accept a single instance variable for the
-DirtyArbiter.
-
-!!! info "Added in 25.0.0"
-
-### `dirty_post_fork`
-
-**Default:**
-
-```python
-def dirty_post_fork(arbiter, worker):
-    pass
-```
-
-Called just after a dirty worker has been forked.
-
-The callable needs to accept two instance variables for the
-DirtyArbiter and new DirtyWorker.
-
-!!! info "Added in 25.0.0"
-
-### `dirty_worker_init`
-
-**Default:**
-
-```python
-def dirty_worker_init(worker):
-    pass
-```
-
-Called just after a dirty worker has initialized all applications.
-
-The callable needs to accept one instance variable for the
-DirtyWorker.
-
-!!! info "Added in 25.0.0"
-
-### `dirty_worker_exit`
-
-**Default:**
-
-```python
-def dirty_worker_exit(arbiter, worker):
-    pass
-```
-
-Called when a dirty worker has exited.
-
-The callable needs to accept two instance variables for the
-DirtyArbiter and the exiting DirtyWorker.
-
-!!! info "Added in 25.0.0"
-
 ## Dirty Arbiters
-
-### `dirty_apps`
-
-**Command line:** `--dirty-app STRING`
-
-**Default:** `[]`
-
-Dirty applications to load in the dirty worker pool.
-
-A list of application paths in one of these formats:
-
-- ``$(MODULE_NAME):$(CLASS_NAME)`` - all workers load this app
-- ``$(MODULE_NAME):$(CLASS_NAME):$(N)`` - only N workers load this app
-
-Each dirty app must be a class that inherits from ``DirtyApp`` base class
-and implements the ``init()``, ``__call__()``, and ``close()`` methods.
-
-Example::
-
-    dirty_apps = [
-        "myapp.ml:MLApp",           # All workers load this
-        "myapp.images:ImageApp",    # All workers load this
-        "myapp.heavy:HugeModel:2",  # Only 2 workers load this
-    ]
-
-The per-app worker limit is useful for memory-intensive applications
-like large ML models. Instead of all 8 workers loading a 10GB model
-(80GB total), you can limit it to 2 workers (20GB total).
-
-Alternatively, you can set the ``workers`` class attribute on your
-DirtyApp subclass::
-
-    class HugeModelApp(DirtyApp):
-        workers = 2  # Only 2 workers load this app
-
-        def init(self):
-            self.model = load_10gb_model()
-
-Note: The config format (``module:Class:N``) takes precedence over
-the class attribute if both are specified.
-
-Dirty apps are loaded once when the dirty worker starts and persist
-in memory for the lifetime of the worker. This is ideal for loading
-ML models, database connection pools, or other stateful resources
-that are expensive to initialize.
-
-!!! info "Added in 25.0.0"
-
-!!! info "Changed in 25.1.0"
-    Added per-app worker allocation via ``:N`` format suffix.
 
 ### `dirty_workers`
 
@@ -337,49 +198,6 @@ computation.
 
 !!! info "Added in 25.0.0"
 
-### `dirty_timeout`
-
-**Command line:** `--dirty-timeout INT`
-
-**Default:** `300`
-
-Timeout for dirty task execution in seconds.
-
-Workers silent for more than this many seconds are considered stuck
-and will be killed. Set to a high value for operations like model
-loading that may take a long time.
-
-Value is a positive number. Setting it to 0 disables timeout checking.
-
-!!! info "Added in 25.0.0"
-
-### `dirty_threads`
-
-**Command line:** `--dirty-threads INT`
-
-**Default:** `1`
-
-The number of threads per dirty worker.
-
-Each dirty worker can use threads to handle concurrent operations
-within the same process, useful for async-safe applications.
-
-!!! info "Added in 25.0.0"
-
-### `dirty_graceful_timeout`
-
-**Command line:** `--dirty-graceful-timeout INT`
-
-**Default:** `30`
-
-Timeout for graceful dirty worker shutdown in seconds.
-
-After receiving a shutdown signal, dirty workers have this much time
-to finish their current tasks. Workers still alive after the timeout
-are force killed.
-
-!!! info "Added in 25.0.0"
-
 ## HTTP/2
 
 ### `http_protocols`
@@ -393,137 +211,14 @@ HTTP protocol versions to support (comma-separated, order = preference).
 Valid protocols:
 
 * ``h1`` - HTTP/1.1 (default)
-* ``h2`` - HTTP/2 (TLS with ALPN, or cleartext via ``http2_cleartext``)
 
 Examples::
 
     # HTTP/1.1 only (default, backward compatible)
     --http-protocols=h1
 
-    # Prefer HTTP/2, fallback to HTTP/1.1
-    --http-protocols=h2,h1
-
-    # Offer HTTP/2 only. A client that does not select it over ALPN
-    # is still served HTTP/1.1; there is no rejection.
-    --http-protocols=h2
-
-HTTP/2 requires:
-
-* TLS (--certfile and --keyfile)
-* The h2 library: ``pip install gunicorn[http2]``
-* ALPN-capable TLS client
-
 !!! note
-    HTTP/2 cleartext (h2c) is disabled by default. Deployments behind
-    a TLS-terminating proxy can enable prior-knowledge h2c with
-    http2-prior-knowledge.
-
-!!! info "Added in 25.0.0"
-
-### `http2_cleartext`
-
-**Command line:** `--http2-cleartext STRING`
-
-**Default:** `'off'`
-
-Accept HTTP/2 over cleartext TCP (h2c), and by which mechanism.
-
-Valid values are:
-
-* ``off`` (default) - no cleartext HTTP/2
-* ``prior-knowledge`` - serve connections that open with the HTTP/2
-  connection preface (``PRI * HTTP/2.0``), RFC 9113 section 3.4
-* ``upgrade`` - honour an HTTP/1.1 ``Upgrade: h2c`` request
-* ``both`` - accept either
-
-The mechanisms are listed separately on purpose: enabling one does not
-enable the other.
-
-With ``prior-knowledge`` alone, a trusted peer that does not send the
-preface is refused with 400, since it is expected to speak HTTP/2.
-With ``upgrade`` or ``both`` an HTTP/1 request is how an upgrade
-begins, so it is served normally.
-
-Only peers in [forwarded-allow-ips](#forwarded_allow_ips) are considered. Everyone else
-is served HTTP/1.x exactly as if this were ``off``. Anything else from
-a trusted peer on a prior-knowledge port (an HTTP/1.x request, a
-malformed or stalled preface) is rejected with a 400: such a peer is
-expected to speak HTTP/2, and a silent downgrade would only hide a
-misconfiguration.
-
-This is meant for deployments where TLS is terminated by a trusted
-proxy that speaks HTTP/2 upstream (Cloud Run, fly.io, a service-mesh
-sidecar). Do not expose a cleartext HTTP/2 port to the internet.
-
-Requires ``h2`` in http-protocols and the h2 library
-(``pip install gunicorn[http2]``). Ignored when TLS is configured;
-there HTTP/2 is negotiated by ALPN.
-
-!!! info "Added in 26.2.0"
-
-### `http2_max_concurrent_streams`
-
-**Command line:** `--http2-max-concurrent-streams INT`
-
-**Default:** `100`
-
-Maximum number of concurrent HTTP/2 streams per connection.
-
-This limits how many requests can be processed simultaneously on a
-single HTTP/2 connection. Higher values allow more parallelism but
-use more memory.
-
-Default is 100, which matches common server configurations.
-The HTTP/2 specification allows up to 2^31-1.
-
-!!! info "Added in 25.0.0"
-
-### `http2_initial_window_size`
-
-**Command line:** `--http2-initial-window-size INT`
-
-**Default:** `65535`
-
-Initial HTTP/2 flow control window size in bytes.
-
-This controls how much data can be in-flight before the receiver
-sends WINDOW_UPDATE frames. Larger values can improve throughput
-for large transfers but use more memory.
-
-Default is 65535 (64KB - 1), the HTTP/2 specification default.
-Maximum is 2^31-1 (2147483647).
-
-!!! info "Added in 25.0.0"
-
-### `http2_max_frame_size`
-
-**Command line:** `--http2-max-frame-size INT`
-
-**Default:** `16384`
-
-Maximum HTTP/2 frame payload size in bytes.
-
-This is the largest frame payload the server will accept.
-Larger frames reduce framing overhead but may increase latency
-for small messages.
-
-Default is 16384 (16KB), the HTTP/2 specification minimum.
-Range is 16384 to 16777215 (16MB - 1).
-
-!!! info "Added in 25.0.0"
-
-### `http2_max_header_list_size`
-
-**Command line:** `--http2-max-header-list-size INT`
-
-**Default:** `65536`
-
-Maximum size of HTTP/2 header list in bytes (HPACK protection).
-
-This limits the total size of headers after HPACK decompression.
-Protects against compression bombs and excessive memory use.
-
-Default is 65536 (64KB). Set to 0 for unlimited (not recommended).
+    HTTP/2 is unsupported in this fork.
 
 !!! info "Added in 25.0.0"
 
@@ -1290,10 +985,12 @@ Change directory to specified directory before loading apps.
 
 **Default:** `False`
 
-Daemonize the Gunicorn process.
+Feature removed from this unmaintained fork.
 
-Detaches the server from the controlling terminal and enters the
-background.
+Launching with inappropriate environment and applying various daemonize hacks in an attempt
+ clean up known-bad environment is way harder
+ than launching with the correct environment.
+Let your system management software (initd, systemd, ..) do it for you!
 
 ### `raw_env`
 
@@ -1509,12 +1206,7 @@ e.g.
 
 **Default:** `None`
 
-Load a PasteDeploy config file. The argument may contain a ``#``
-symbol followed by the name of an app section from the config file,
-e.g. ``production.ini#admin``.
-
-At this time, using alternate server blocks is not supported. Use the
-command line arguments to control server configuration instead.
+Feature removed from this unmaintained fork.
 
 ### `proxy_protocol`
 
@@ -1611,22 +1303,6 @@ access Gunicorn.
 !!! note
     This option does not affect UNIX socket connections. Connections not associated with
     an IP address are treated as allowed, unconditionally.
-
-### `raw_paste_global_conf`
-
-**Command line:** `--paste-global CONF`
-
-**Default:** `[]`
-
-Set a PasteDeploy global config variable in ``key=value`` form.
-
-The option can be specified multiple times.
-
-The variables are passed to the PasteDeploy entrypoint. Example::
-
-    $ gunicorn -b 127.0.0.1:8000 --paste development.ini --paste-global FOO=1 --paste-global BAR=2
-
-!!! info "Added in 19.7"
 
 ### `permit_obsolete_folding`
 
@@ -1854,10 +1530,7 @@ A string referring to one of the following bundled classes:
 * ``sync``
 * ``gevent``   - Requires gevent >= 24.10.1 (or install it via
   ``pip install gunicorn[gevent]``)
-* ``tornado``  - Requires tornado >= 6.5.0 (or install it via
-  ``pip install gunicorn[tornado]``)
-* ``gthread``  - Python 2 requires the futures package to be installed
-  (or install it via ``pip install gunicorn[gthread]``)
+* ``gthread``
 
 Optionally, you can provide your own worker by giving Gunicorn a
 Python path to a subclass of ``gunicorn.workers.base.Worker``.
@@ -1989,87 +1662,6 @@ stream open is closed with ``GOAWAY`` after this many seconds.
 !!! info "Changed in 26.3.0"
     Also applies to idle HTTP/2 connections.
 
-### `asgi_loop`
-
-**Command line:** `--asgi-loop STRING`
-
-**Default:** `'auto'`
-
-Event loop implementation for ASGI workers.
-
-- auto: Use uvloop if available, otherwise asyncio
-- asyncio: Use Python's built-in asyncio event loop
-- uvloop: Use uvloop (must be installed separately)
-
-This setting only affects the ``asgi`` worker type.
-
-uvloop typically provides better performance but requires
-installing the uvloop package.
-
-!!! info "Added in 24.0.0"
-
-### `asgi_lifespan`
-
-**Command line:** `--asgi-lifespan STRING`
-
-**Default:** `'auto'`
-
-Control ASGI lifespan protocol handling.
-
-- auto: Detect if app supports lifespan, enable if so
-- on: Always run lifespan protocol (fail if unsupported)
-- off: Never run lifespan protocol
-
-In ``auto`` and ``on`` mode, an app that sends
-``lifespan.startup.failed`` stops gunicorn. With ``on``, any failure
-to complete startup does.
-
-The lifespan protocol allows ASGI applications to run code at
-startup and shutdown. This is essential for frameworks like
-FastAPI that need to initialize database connections, caches,
-or other resources.
-
-This setting only affects the ``asgi`` worker type.
-
-!!! info "Added in 24.0.0"
-
-### `asgi_disconnect_grace_period`
-
-**Command line:** `--asgi-disconnect-grace-period INT`
-
-**Default:** `3`
-
-Grace period (seconds) for ASGI apps to handle client disconnects.
-
-When a client disconnects, the ASGI app receives an http.disconnect
-message and has this many seconds to clean up resources (like database
-connections) before the request task is cancelled.
-
-Set to 0 to cancel immediately (not recommended for apps with async
-database connections). Apps with long-running database operations may
-need to increase this value.
-
-This setting only affects the ``asgi`` worker type.
-
-!!! info "Added in 25.0.0"
-
-### `websocket_max_message_size`
-
-**Command line:** `--websocket-max-message-size INT`
-
-**Default:** `16777216`
-
-Largest WebSocket message, in bytes, the ``asgi`` worker accepts.
-
-ASGI hands the application whole messages, so each message is held in
-memory until its last frame arrives. A frame or a fragmented message
-larger than this closes the connection with code 1009 (message too
-big, RFC 6455 section 7.4.1).
-
-Set to 0 for no limit.
-
-!!! info "Added in 26.3.0"
-
 ### `http_parser`
 
 **Command line:** `--http-parser STRING`
@@ -2078,13 +1670,9 @@ Set to 0 for no limit.
 
 HTTP parser implementation.
 
-- auto: Use gunicorn_h1c if it is available, else use the pure Python parser (default)
-- fast: Require gunicorn_h1c (fail if unavailable)
-- python: Force pure Python parser
+- auto: Same as python
+- python: Force pure Python PythonProtocol parser
 
-The gunicorn_h1c C extension provides significantly faster HTTP parsing
-using picohttpparser with SIMD optimizations.
-
-Install it with: pip install gunicorn[fast]
+The gunicorn_h1c C extension is unusupported in this fork.
 
 !!! info "Added in 25.0.0"

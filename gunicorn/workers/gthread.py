@@ -27,11 +27,6 @@ from .. import http
 from .. import util
 from .. import sock
 from ..http import wsgi
-from ..http.errors import InvalidH2CPreface
-from ..http2 import negotiation
-from ..http2.response import HTTP2Response
-from ..http2.errors import HTTP2ConnectionError, HTTP2ProtocolError, HTTP2StreamError
-from ..http2.stream import StreamState
 
 
 # Sentinel value to indicate connection should be deferred back to poller
@@ -58,7 +53,6 @@ class TConn:
         self.timeout = None
         self.parser = None
         self.initialized = False
-        self.is_http2 = False
         # Track if we've already waited for data (to avoid waiting again after defer)
         self.data_ready = False
 
@@ -81,43 +75,6 @@ class TConn:
                 # (needed if do_handshake_on_connect is False)
                 if not self.cfg.do_handshake_on_connect:
                     self.sock.do_handshake()
-
-                # Check if HTTP/2 was negotiated via ALPN
-                if sock.is_http2_negotiated(self.sock):
-                    self.is_http2 = True
-                    self.parser = http.get_parser(
-                        self.cfg, self.sock, self.client, http2_connection=True
-                    )
-                    self.parser.initiate_connection()
-                    return
-
-            elif negotiation.prior_knowledge_allowed(self.cfg, self.client):
-                # HTTP/2 cleartext with prior knowledge (RFC 9113 section
-                # 3.4): the client opens a plain TCP connection and sends the
-                # connection preface immediately. Peers outside
-                # forwarded_allow_ips never reach here and are served HTTP/1.x
-                # as if the setting were off.
-                matched, buf = negotiation.read_preface_blocking(self.sock)
-                if matched:
-                    self.is_http2 = True
-                    self.parser = http.get_parser(
-                        self.cfg, self.sock, self.client, http2_connection=True
-                    )
-                    self.parser.initiate_connection()
-                    # The consumed preface bytes still need to reach the
-                    # HTTP/2 state machine. The preface alone cannot complete
-                    # a request, so nothing is dropped here.
-                    self.parser.receive_data(buf)
-                    return
-                if negotiation.mismatch_is_error(self.cfg):
-                    # A trusted peer on a prior-knowledge-only port must
-                    # speak HTTP/2; anything else is a misconfiguration.
-                    raise InvalidH2CPreface(buf)
-                # Upgrade is enabled too, so this may be the HTTP/1 request
-                # that carries it. Give the bytes back and carry on.
-                self.parser = http.get_parser(self.cfg, self.sock, self.client)
-                self.parser.unreader.unread(buf)
-                return
 
             # initialize the HTTP/1.x parser
             self.parser = http.get_parser(self.cfg, self.sock, self.client)
@@ -535,19 +492,9 @@ class ThreadWorker(base.Worker):
             # (ENOTCONN from ssl_wrap_socket would crash main thread otherwise)
             conn.init()
 
-            # HTTP/2 connections require special handling
-            if conn.is_http2:
-                return self.handle_http2(conn)
-
             req = next(conn.parser)
             if not req:
                 return False
-
-            settings = None
-            if negotiation.upgrade_allowed(self.cfg, conn.client):
-                settings = negotiation.upgrade_settings(req)
-            if settings is not None:
-                return self.handle_h2c_upgrade(conn, req, settings)
 
             # Handle the request
             return self._keepalive_after(conn, self.handle_request(req, conn))
@@ -589,163 +536,6 @@ class ThreadWorker(base.Worker):
             return False
         drain_deadline = time.monotonic() + DEFAULT_WORKER_DATA_TIMEOUT
         return bool(conn.parser.finish_body(deadline=drain_deadline))
-
-    def handle_h2c_upgrade(self, conn, req, settings):
-        """Switch this connection to HTTP/2 and serve the upgraded request.
-
-        The client may already have sent HTTP/2 frames behind the upgrade
-        request. Those bytes are sitting in the parser's unreader, so they
-        are handed to the HTTP/2 connection rather than dropped.
-
-        The request body has to come out first: it shares that buffer, and
-        taking the buffer before draining it would feed the payload to the
-        HTTP/2 state machine as if it were frames.
-        """
-        body = b""
-        if req.body is not None:
-            body = req.body.read() or b""
-        pending = conn.parser.unreader.take_buffered()
-        util.write(conn.sock, negotiation.UPGRADE_101)
-
-        h2_conn = http.get_parser(self.cfg, conn.sock, conn.client,
-                                  http2_connection=True)
-        upgraded = h2_conn.initiate_upgrade(settings, req, body)
-        conn.parser = h2_conn
-        conn.is_http2 = True
-        if pending:
-            h2_conn.receive_data(pending)
-
-        self._serve_http2_stream(upgraded, conn, h2_conn)
-        return self.handle_http2(conn)
-
-    def _serve_http2_stream(self, req, conn, h2_conn):
-        """Serve one stream, answering or resetting it whatever happens."""
-        if req.stream.state is StreamState.CLOSED:
-            # Reset by the peer before it could be served
-            h2_conn.cleanup_stream(req.stream.stream_id)
-            return
-        try:
-            self.handle_http2_request(req, conn, h2_conn)
-        except (HTTP2StreamError, HTTP2ConnectionError) as e:
-            # The peer reset the stream, stalled past the timeout, or
-            # the socket is gone; nothing to answer.
-            self.log.debug("HTTP/2 stream closed: %s", e)
-        except Exception as e:
-            self.log.exception("Error handling HTTP/2 request")
-            try:
-                h2_conn.send_error(req.stream.stream_id, 500, str(e))
-            except Exception as err:
-                self.log.debug("HTTP/2 error response failed: %s", err)
-        finally:
-            h2_conn.cleanup_stream(req.stream.stream_id)
-
-    def handle_http2(self, conn):
-        """Handle an HTTP/2 connection. Runs in a worker thread.
-
-        HTTP/2 connections are persistent and multiplex multiple streams.
-        We handle all streams until the connection is closed.
-
-        Returns:
-            False (HTTP/2 connections don't use keepalive polling)
-        """
-        h2_conn = conn.parser  # HTTP2ServerConnection
-        last_served = 0
-
-        try:
-            while not h2_conn.is_closed and self.alive:
-                # Receive data and get completed requests
-                requests = h2_conn.receive_data()
-
-                for req in requests:
-                    self._serve_http2_stream(req, conn, h2_conn)
-                    last_served = req.stream.stream_id
-
-                if not self.alive:
-                    # Requests already queued behind a body read are
-                    # served, then GOAWAY names the last one so the peer
-                    # can retry anything after it.
-                    for req in h2_conn.receive_data(b""):
-                        self._serve_http2_stream(req, conn, h2_conn)
-                        last_served = req.stream.stream_id
-                    h2_conn.close(last_stream_id=last_served)
-                    break
-
-        except http.errors.NoMoreData:
-            self.log.debug("HTTP/2 connection closed by client")
-        except HTTP2ConnectionError as e:
-            self.log.debug("HTTP/2 connection closed: %s", e)
-        except HTTP2ProtocolError as e:
-            self.log.debug("HTTP/2 protocol error from peer: %s", e)
-        except ssl.SSLError as e:
-            if e.args[0] == ssl.SSL_ERROR_EOF:
-                self.log.debug("HTTP/2 SSL connection closed")
-            else:
-                self.log.debug("HTTP/2 SSL error: %s", e)
-        except OSError as e:
-            if e.errno not in (errno.EPIPE, errno.ECONNRESET, errno.ENOTCONN):
-                self.log.exception("HTTP/2 socket error")
-        except Exception:
-            self.log.exception("HTTP/2 connection error")
-
-        return False
-
-    def handle_http2_request(self, req, conn, h2_conn):
-        """Handle a single HTTP/2 request/stream."""
-        environ = {}
-        resp = None
-        stream_id = req.stream.stream_id
-        request_start = datetime.now()
-
-        try:
-            self.cfg.pre_request(self, req)
-
-            # Create WSGI environ. The response frames itself as HTTP/2,
-            # so the body streams out instead of being collected first, and
-            # the no-body and sendfile rules come from Response unchanged.
-            resp, environ = wsgi.create(req, conn.sock, conn.client,
-                                        conn.server, self.cfg,
-                                        response_class=HTTP2Response,
-                                        response_args=(h2_conn, stream_id))
-            environ["wsgi.multithread"] = True
-            environ["HTTP_VERSION"] = "2"  # Indicate HTTP/2
-
-            # Replace wsgi.early_hints with HTTP/2-specific version
-            def send_early_hints_h2(headers):
-                """Send 103 Early Hints over HTTP/2."""
-                h2_conn.send_informational(stream_id, 103, headers)
-
-            environ["wsgi.early_hints"] = send_early_hints_h2
-
-            def send_trailers_h2(trailers):
-                """Queue trailers to be sent when the stream ends."""
-                resp.trailers = list(trailers)
-
-            environ["gunicorn.http2.send_trailers"] = send_trailers_h2
-
-            self.nr += 1
-            if self.nr >= self.max_requests:
-                if self.alive:
-                    self.log.info("Autorestarting worker after current request.")
-                    self.alive = False
-
-            # Run WSGI app, streaming each chunk as it is produced
-            respiter = self.wsgi(environ, resp.start_response)
-            try:
-                for item in respiter:
-                    resp.write(item)
-                resp.close()
-            finally:
-                if hasattr(respiter, "close"):
-                    respiter.close()
-
-        finally:
-            if resp is not None:
-                # Logged even when the stream was cut off mid-response
-                self.log.access(resp, req, environ, datetime.now() - request_start)
-            try:
-                self.cfg.post_request(self, req, environ, resp)
-            except Exception:
-                self.log.exception("Exception in post_request hook")
 
     def handle_request(self, req, conn):
         environ = {}

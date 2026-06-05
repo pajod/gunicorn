@@ -8,8 +8,6 @@ rejected by the Python parsers."""
 
 import pytest
 
-from gunicorn.asgi.parser import InvalidChunkExtension as AsgiInvalidChunkExtension
-from gunicorn.asgi.parser import PythonProtocol
 from gunicorn.config import Config
 from gunicorn.http.errors import InvalidChunkExtension
 from gunicorn.http.parser import RequestParser
@@ -52,30 +50,15 @@ def _wsgi(size_line):
     return req.body.read()
 
 
-def _asgi(size_line):
-    body = []
-    p = PythonProtocol(on_body=body.append)
-    p.feed(_request(size_line))
-    assert p.is_complete
-    return b"".join(body)
-
-
 @pytest.mark.parametrize("size_line", list(VALID.values()), ids=list(VALID))
 def test_valid_extension_accepted(size_line):
     assert _wsgi(size_line) == b"x"
-    assert _asgi(size_line) == b"x"
 
 
 @pytest.mark.parametrize("size_line", list(INVALID.values()), ids=list(INVALID))
 def test_invalid_extension_rejected_wsgi(size_line):
     with pytest.raises(InvalidChunkExtension):
         _wsgi(size_line)
-
-
-@pytest.mark.parametrize("size_line", list(INVALID.values()), ids=list(INVALID))
-def test_invalid_extension_rejected_asgi(size_line):
-    with pytest.raises(AsgiInvalidChunkExtension):
-        _asgi(size_line)
 
 
 @pytest.mark.parametrize("name", list(INVALID))
@@ -110,7 +93,6 @@ WHITESPACE_WITHOUT_EXTENSION = {
 def test_bws_before_extension_accepted(size_line):
     """RFC 9112 section 7.1.1 allows BWS before the first ';' too."""
     assert _wsgi(size_line) == b"x"
-    assert _asgi(size_line) == b"x"
 
 
 @pytest.mark.parametrize("size_line", list(BWS_BEFORE_EXTENSION.values()),
@@ -126,10 +108,6 @@ def test_bws_before_extension_accepted_gunicorn_h1c(size_line):
 @pytest.mark.parametrize("size_line", list(WHITESPACE_WITHOUT_EXTENSION.values()),
                          ids=list(WHITESPACE_WITHOUT_EXTENSION))
 def test_whitespace_without_extension_rejected(size_line):
-    from gunicorn.asgi.parser import InvalidChunkSize as AsgiInvalidChunkSize
     from gunicorn.http.errors import InvalidChunkSize
     with pytest.raises(InvalidChunkSize):
         _wsgi(size_line)
-    with pytest.raises(AsgiInvalidChunkSize):
-        _asgi(size_line)
-
