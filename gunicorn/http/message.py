@@ -291,6 +291,7 @@ class HeaderPolicy:
 
 class Message(HeaderPolicy):
     def __init__(self, cfg, unreader, peer_addr):
+
         self.cfg = cfg
         self.unreader = unreader
         self.peer_addr = peer_addr
@@ -302,6 +303,9 @@ class Message(HeaderPolicy):
         self.scheme = "https" if cfg.is_ssl else "http"
         self.must_close = False
         self._expected_100_continue = False
+
+        # fork additions
+        self.host = None
 
         # set headers limits
         self.limit_request_fields = cfg.limit_request_fields
@@ -388,6 +392,13 @@ class Message(HeaderPolicy):
 
             if header_length > self.limit_request_field_size > 0:
                 raise LimitRequestHeaders("limit request headers fields size")
+
+            # multiple, yet not exactly-identical host headers
+            if not from_trailer and name == "HOST":
+                if self.host is None:
+                    self.host = value
+                elif self.host != value:
+                    raise InvalidHeader(name)
 
             kept = self._apply_header_policy(
                 name, value, scheme_state, seen,
@@ -855,6 +866,11 @@ class Request(Message):
         self.path = parts.path or ""
         self.query = parts.query or ""
         self.fragment = parts.fragment or ""
+
+        if parts.netloc:
+            # user:pass@host
+            host = parts.netloc.split("@", 1)[-1]
+            self.host = host
 
         # Version
         match = VERSION_RE.fullmatch(bits[2])
