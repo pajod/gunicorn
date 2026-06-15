@@ -101,9 +101,9 @@ because it consumes less system resources.
     package installed.
 
 !!! warning
-    Enabling this will change what happens on failure to load the
-    the application: While the reloader is active, any and all clients
-    that can make requests can see the full exception and traceback!
+    By default, enabling this will modify the handling of application errors
+    such that sensitive information is shared in response to any request;
+    see if-no-app for details.
 
 ### `reload_engine`
 
@@ -127,8 +127,9 @@ Valid engines are:
 
 **Default:** `[]`
 
-Extends [reload](#reload) option to also watch and reload on additional files
-(e.g., templates, configurations, specifications, etc.).
+Reload when these files appear modified. Can be used either on its own or to extend
+ the [reload](#reload) option to also watch and reload on additional files
+ (e.g., templates, configurations, specifications, etc.).
 
 Entries containing ``*``, ``?`` or ``[`` are treated as glob patterns and
 are re-expanded on every reload check, so a file created after startup
@@ -150,6 +151,9 @@ chdir, which is applied later.
 
 !!! info "Changed in 26.1.0"
     Glob patterns are supported.
+
+!!! info "Changed in unmaintained0"
+    Now effective also when [reload](#reload) is not enabled.
 
 ### `spew`
 
@@ -967,6 +971,13 @@ to enable or disable its usage.
 
 Set the ``SO_REUSEPORT`` flag on the listening socket.
 
+Note that if Gunicorn sits behind an Nginx Proxy, the current implementation
+of how connections are distributed across workers can make SO_REUSEPORT result in
+*worse* tail latency than simply launching multiple instances at different
+ports/sockets, and having nginx decide where to forward requests using the
+<https://nginx.org/en/docs/http/ngx_http_upstream_module.html#least_time>_`least_time`
+or `least_conn` settings.
+
 !!! info "Added in 19.8"
 
 ### `chdir`
@@ -1451,6 +1462,27 @@ For example, if your application is mounted at ``/api``, set
 this to ``/api``.
 
 !!! info "Added in 24.0.0"
+
+### `if_no_app`
+
+**Command line:** `--if-no-app`
+
+**Default:** `'world-readable-traceback-with-reload'`
+
+Configure what to do if loading the application fails
+
+If set to ``world-readable-traceback``, send the traceback to the client.
+If set to ``brief``, repond with a simple error status.
+If set to ``refuse``, stop processing requests.
+The default behavior is ``world-readable-traceback-with-reload``, which is equivalent
+to ``world-readable-traceback`` when [reload](#reload) is enabled, or ``refuse`` otherwise.
+
+The behaviour of ``world-readable-traceback`` (or, the default in conjunction with
+``reload``) risks exposing sensitive code and data and is not suitable
+for production use.
+
+!!! info "Added in unmaintained0"
+    The new *default* matches the previous behavior.
 
 ## Server Socket
 

@@ -25,9 +25,16 @@ def symlink_target_dir(filename):
         return None
     return os.path.dirname(os.path.realpath(filename))
 
+def _detect_loaded_files():
+    fnames = []
+    for module in tuple(sys.modules.values()):
+        if getattr(module, '__file__', None):
+            fnames.append(COMPILED_EXT_RE.sub('py', module.__file__))
+    return fnames
+
 
 class ReloaderBase(threading.Thread):
-    def __init__(self, extra_files=None, interval=1, callback=None):
+    def __init__(self, extra_files=None, interval=1, callback=None, auto_detect=False):
         super().__init__()
         self.daemon = True
         self._extra_files = set()
@@ -39,16 +46,19 @@ class ReloaderBase(threading.Thread):
                 self._extra_files.add(entry)
         self._interval = interval
         self._callback = callback
+        self._auto_detect = auto_detect
+
+    def run(self):
+        raise NotImplementedError()
 
     def add_extra_file(self, filename):
         self._extra_files.add(filename)
 
     def get_files(self):
-        fnames = [
-            COMPILED_EXT_RE.sub('py', module.__file__)
-            for module in tuple(sys.modules.values())
-            if getattr(module, '__file__', None)
-        ]
+        fnames = []
+
+        if self._auto_detect:
+            fnames.extend(_detect_loaded_files())
 
         fnames.extend(self._extra_files)
 
@@ -97,10 +107,11 @@ if has_inotify:
                       | inotify.constants.IN_MOVE_SELF | inotify.constants.IN_MOVED_FROM
                       | inotify.constants.IN_MOVED_TO)
 
-        def __init__(self, extra_files=None, callback=None):
-            super().__init__(extra_files=extra_files, callback=callback)
+        def __init__(self, extra_files=None, callback=None, auto_detect=False):
+            super().__init__(extra_files=extra_files, callback=callback, auto_detect=False)
             self._dirs = set()
             self._watcher = Inotify()
+            self._auto_detect = auto_detect
 
         def add_extra_file(self, filename):
             super().add_extra_file(filename)
@@ -144,7 +155,7 @@ if has_inotify:
 else:
 
     class InotifyReloader:
-        def __init__(self, extra_files=None, callback=None):
+        def __init__(self, extra_files=None, callback=None, auto_detect=False):
             raise ImportError('You must have the inotify module installed to '
                               'use the inotify reloader')
 
