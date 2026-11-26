@@ -37,7 +37,7 @@ details.
  * less permissive HTTP parser validation
  * no paste deploy support
  * permit `--reload-extra-file` without `--reload`
- * new `--on-fatal=`
+ * new `--if-no-app=`
 
 </tbody>
 </tr></tbody></table>
