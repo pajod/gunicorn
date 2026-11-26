@@ -25,6 +25,7 @@ def symlink_target_dir(filename):
         return None
     return os.path.dirname(os.path.realpath(filename))
 
+
 def _detect_loaded_files():
     fnames = []
     for module in tuple(sys.modules.values()):
