@@ -511,7 +511,6 @@ class Request(Message):
         elif self.limit_request_line >= MAX_REQUEST_LINE:
             self.limit_request_line = MAX_REQUEST_LINE
 
-
         self.req_number = req_number
         self.proxy_protocol_info = None
 

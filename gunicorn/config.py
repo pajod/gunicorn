@@ -2783,6 +2783,7 @@ class RootPath(Setting):
         .. versionadded:: 24.0.0
         """
 
+
 class DirtyWorkers(Setting):
     name = "dirty_workers"
     section = "Dirty Arbiters"
